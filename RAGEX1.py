@@ -6,49 +6,50 @@ import os
 
 
 # ==========================================
-# 설정
+# Configuration
 # ==========================================
 
 MINIO_ENDPOINT = "localhost:9000"
 MINIO_ACCESS_KEY = "admin"
-MINIO_SECRET_KEY = "password123"
+MINIO_SECRET_KEY = "admin1234"
 
 BUCKET_NAME = "documents"
 
-PDF_FILE = "workplan.pdf"
-OBJECT_NAME = "workplan.pdf"
+PDF_FILE = "AI-Act.pdf"
+OBJECT_NAME = "AI-Act.pdf"
 
 OLLAMA_URL = "http://localhost:11434"
 
 EMBEDDING_MODEL = "nomic-embed-text"
-LLM_MODEL = "gemma3:12b"
+LLM_MODEL = "gemma4:26b"
 
 
 # ==========================================
-# 1. MinIO 연결
+# 1. Connect to MinIO
 # ==========================================
 
 minio_client = Minio(
     MINIO_ENDPOINT,
     access_key=MINIO_ACCESS_KEY,
     secret_key=MINIO_SECRET_KEY,
-    secure=False
+    secure=True,
+    cert_check=False
 )
 
 
 # ==========================================
-# 2. Bucket 생성
+# 2. Create a bucket
 # ==========================================
 
 if not minio_client.bucket_exists(BUCKET_NAME):
     minio_client.make_bucket(BUCKET_NAME)
-    print("Bucket 생성:", BUCKET_NAME)
+    print("Bucket created:", BUCKET_NAME)
 else:
-    print("Bucket 존재:", BUCKET_NAME)
+    print("Bucket already exists:", BUCKET_NAME)
 
 
 # ==========================================
-# 3. PDF → MinIO 업로드
+# 3. Upload PDF to MinIO
 # ==========================================
 
 minio_client.fput_object(
@@ -57,11 +58,11 @@ minio_client.fput_object(
     PDF_FILE
 )
 
-print("MinIO 업로드 완료:", OBJECT_NAME)
+print("MinIO upload completed:", OBJECT_NAME)
 
 
 # ==========================================
-# 4. MinIO → PDF 다운로드
+# 4. Download PDF from MinIO
 # ==========================================
 
 download_file = "downloaded_workplan.pdf"
@@ -72,11 +73,11 @@ minio_client.fget_object(
     download_file
 )
 
-print("MinIO 다운로드 완료:", download_file)
+print("MinIO download completed:", download_file)
 
 
 # ==========================================
-# 5. PDF Parsing
+# 5. PDF parsing
 # ==========================================
 
 doc = pymupdf.open(download_file)
@@ -93,7 +94,7 @@ print(text[:1000])
 
 
 # ==========================================
-# 6. Chunking
+# 6. Text chunking
 # ==========================================
 
 def split_text(text, chunk_size=500, overlap=100):
@@ -121,11 +122,11 @@ chunks = split_text(
     overlap=100
 )
 
-print("\nChunk 개수:", len(chunks))
+print("\nChunk count:", len(chunks))
 
 
 # ==========================================
-# 7. Ollama Embedding 생성
+# 7. Generate embeddings using Ollama
 # ==========================================
 
 def create_embedding(text):
@@ -146,7 +147,7 @@ def create_embedding(text):
 
 
 # ==========================================
-# 8. Chroma Vector DB 생성
+# 8. Create Chroma Vector DB
 # ==========================================
 
 chroma_client = chromadb.PersistentClient(
@@ -154,7 +155,8 @@ chroma_client = chromadb.PersistentClient(
 )
 
 
-# 기존 collection이 있을 경우 제거
+# Delete the existing collection if it exists
+
 try:
     chroma_client.delete_collection(
         name="documents"
@@ -169,7 +171,7 @@ collection = chroma_client.create_collection(
 
 
 # ==========================================
-# 9. Chunk → Embedding → Chroma 저장
+# 9. Store chunks and embeddings in ChromaDB
 # ==========================================
 
 for i, chunk in enumerate(chunks):
@@ -199,48 +201,50 @@ for i, chunk in enumerate(chunks):
     )
 
     print(
-        f"Chunk {i} 저장 완료"
+        f"Chunk {i} stored successfully"
     )
 
 
-print("\nVector DB 저장 완료")
+print("\nVector DB storage completed")
+
 
 # ==========================================
-# 10. 반복 질문 / 응답
+# 10. Interactive question and answer loop
 # ==========================================
 
 print("\n====================================")
-print("PDF RAG 질의응답을 시작합니다.")
-print("종료하려면 'exit', 'quit', '종료'를 입력하세요.")
+print("Starting PDF RAG Q&A.")
+print("To exit, type 'exit' or 'quit'.")
 print("====================================")
 
 
 while True:
 
     # --------------------------------------
-    # 1. 사용자 질문
+    # 1. Receive a user question
     # --------------------------------------
 
-    question = input("\n질문을 입력하세요: ").strip()
+    question = input("\nEnter your question: ").strip()
 
 
     # --------------------------------------
-    # 2. 종료 명령 확인
+    # 2. Check for exit commands
     # --------------------------------------
 
-    if question.lower() in ["exit", "quit", "종료"]:
-        print("\n프로그램을 종료합니다.")
+    if question.lower() in ["exit", "quit"]:
+        print("\nExiting the program.")
         break
 
 
-    # 빈 질문 처리
+    # Handle empty questions
+
     if not question:
-        print("질문을 입력해주세요.")
+        print("Please enter a question.")
         continue
 
 
     # ======================================
-    # 11. 질문 Embedding
+    # 11. Generate question embedding
     # ======================================
 
     question_embedding = create_embedding(
@@ -249,7 +253,7 @@ while True:
 
 
     # ======================================
-    # 12. Similarity Search
+    # 12. Perform similarity search
     # ======================================
 
     results = collection.query(
@@ -265,7 +269,7 @@ while True:
     retrieved_chunks = results["documents"][0]
 
 
-    print("\n===== 검색된 문서 =====")
+    print("\n===== RETRIEVED DOCUMENTS =====")
 
     for i, chunk in enumerate(
         retrieved_chunks,
@@ -273,14 +277,14 @@ while True:
     ):
 
         print(
-            f"\n--- 검색 결과 {i} ---"
+            f"\n--- Search Result {i} ---"
         )
 
         print(chunk)
 
 
     # ======================================
-    # 13. Context 생성
+    # 13. Create context
     # ======================================
 
     context = "\n\n".join(
@@ -289,33 +293,35 @@ while True:
 
 
     # ======================================
-    # 14. Prompt 생성
+    # 14. Create prompt
     # ======================================
 
     prompt = f"""
-다음 문서를 참고하여 질문에 답하세요.
+Answer the question using the following documents.
 
-[문서]
+[Documents]
 
 {context}
 
-[질문]
+[Question]
 
 {question}
 
-[답변 규칙]
+[Answer Guidelines]
 
-1. 문서의 내용을 근거로 답하세요.
-2. 문서에 없는 내용은 추측하지 마세요.
-3. 문서에서 답을 찾을 수 없다면
-   "제공된 문서에서 해당 내용을 찾을 수 없습니다."
-   라고 답하세요.
-4. 한국어로 명확하고 간결하게 답하세요.
+1. Answer based on the provided documents.
+2. Do not speculate or provide information
+   that is not supported by the documents.
+3. If the answer cannot be found in the documents,
+   respond with:
+   "The requested information could not be found
+   in the provided documents."
+4. Provide a clear and concise answer in English.
 """
 
 
     # ======================================
-    # 15. Gemma 호출
+    # 15. Call the Gemma model
     # ======================================
 
     response = requests.post(
@@ -336,9 +342,9 @@ while True:
 
 
     # ======================================
-    # 16. 최종 답변
+    # 16. Display the final answer
     # ======================================
 
-    print("\n===== Answer =====")
+    print("\n===== ANSWER =====")
 
     print(answer)
