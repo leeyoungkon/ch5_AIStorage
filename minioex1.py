@@ -1,7 +1,7 @@
 from minio import Minio
 
 client = Minio(
-    "localhost:9000",
+    "localhost:19443",
     access_key="admin",
     secret_key="admin1234",
     secure=True,
